@@ -59,10 +59,12 @@ jobs:
       # ---------- Allure report ----------
       - name: Fetch previous reports (for trend history)
         if: always()
+        continue-on-error: true   # history is optional - never fail the job for it
         run: |
-          REPO_URL="${{ github.server_url }}/${{ github.repository }}.git"
-          if git ls-remote --exit-code --heads "$REPO_URL" gh-pages > /dev/null; then
-            git clone --depth 1 --branch gh-pages "$REPO_URL" gh-pages
+          # Use the already-authenticated 'origin' remote from actions/checkout
+          if git ls-remote --exit-code --heads origin gh-pages > /dev/null; then
+            git fetch --depth 1 origin gh-pages:refs/remotes/origin/gh-pages
+            git worktree add --detach gh-pages origin/gh-pages
           else
             echo "No gh-pages branch yet (first run) - starting without history."
           fi
