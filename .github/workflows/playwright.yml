@@ -12,6 +12,17 @@ on:
         required: false
         default: ''
 
+permissions:
+  contents: write   # needed to push the report to the gh-pages branch
+
+# One publish at a time so runs don't race each other on gh-pages
+concurrency:
+  group: playwright-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REPORT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -45,17 +56,64 @@ jobs:
             npx playwright test
           fi
 
+      # ---------- Allure report ----------
+      - name: Fetch previous reports (for trend history)
+        if: always()
+        uses: actions/checkout@v4
+        continue-on-error: true   # gh-pages does not exist on the very first run
+        with:
+          ref: gh-pages
+          path: gh-pages
+
       - name: Generate Allure report
         if: always()
-        run: npx allure generate allure-results --clean --single-file -o allure-report
+        run: |
+          if [ -d gh-pages/latest/history ]; then
+            cp -r gh-pages/latest/history allure-results/history
+          fi
+          cat > allure-results/executor.json <<JSON
+          {
+            "name": "GitHub Actions",
+            "type": "github",
+            "buildName": "Run #${{ github.run_number }}",
+            "buildOrder": ${{ github.run_number }},
+            "buildUrl": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
+            "reportUrl": "${{ env.REPORT_URL }}/${{ github.run_number }}/"
+          }
+          JSON
+          npx allure generate allure-results --clean -o allure-report
 
-      - name: Upload Allure report
+      - name: Prepare Pages content
         if: always()
-        uses: actions/upload-artifact@v4
+        run: |
+          mkdir -p public/${{ github.run_number }} public/latest
+          cp -r allure-report/. public/${{ github.run_number }}/
+          cp -r allure-report/. public/latest/
+          echo '<meta http-equiv="refresh" content="0; url=latest/">' > public/index.html
+
+      - name: Publish to GitHub Pages
+        if: always()
+        uses: peaceiris/actions-gh-pages@v4
         with:
-          name: allure-report
-          path: allure-report
-          retention-days: 14
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: public
+          keep_files: true   # keep reports of earlier runs
+          commit_message: 'Allure report for run #${{ github.run_number }}'
+
+      - name: Add report link to run summary
+        if: always()
+        run: |
+          URL="${REPORT_URL}/${{ github.run_number }}/"
+          echo "::notice title=Allure report::${URL}"
+          {
+            echo "## 📊 Allure report"
+            echo ""
+            echo "- This run: [${URL}](${URL})"
+            echo "- Latest: [${REPORT_URL}/latest/](${REPORT_URL}/latest/)"
+            echo ""
+            echo "_GitHub Pages can take about a minute to show a new report._"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Playwright HTML report
         if: always()
