@@ -59,11 +59,13 @@ jobs:
       # ---------- Allure report ----------
       - name: Fetch previous reports (for trend history)
         if: always()
-        uses: actions/checkout@v4
-        continue-on-error: true   # gh-pages does not exist on the very first run
-        with:
-          ref: gh-pages
-          path: gh-pages
+        run: |
+          REPO_URL="${{ github.server_url }}/${{ github.repository }}.git"
+          if git ls-remote --exit-code --heads "$REPO_URL" gh-pages > /dev/null; then
+            git clone --depth 1 --branch gh-pages "$REPO_URL" gh-pages
+          else
+            echo "No gh-pages branch yet (first run) - starting without history."
+          fi
 
       - name: Generate Allure report
         if: always()
